@@ -1,0 +1,162 @@
+[
+  {
+    "id": "t1",
+    "question": "What is 17% of 2340 plus 85?",
+    "expected_answer": "482.8",
+    "expected_tools": ["calculator"],
+    "max_steps": 4,
+    "difficulty": "easy"
+  },
+  {
+    "id": "t2",
+    "question": "What is 144 divided by 12 plus 19?",
+    "expected_answer": "31",
+    "expected_tools": ["calculator"],
+    "max_steps": 2,
+    "difficulty": "easy"
+  },
+  {
+    "id": "t3",
+    "question": "What is 25 multiplied by 16?",
+    "expected_answer": "400",
+    "expected_tools": ["calculator"],
+    "max_steps": 2,
+    "difficulty": "easy"
+  },
+  {
+    "id": "t4",
+    "question": "What is the radius of Earth in km? Use lookup with key earth_radius_km.",
+    "expected_answer": "6371",
+    "expected_tools": ["lookup"],
+    "max_steps": 2,
+    "difficulty": "easy"
+  },
+  {
+    "id": "t5",
+    "question": "What is the boiling point of water in Celsius? Use lookup with key water_boiling_c.",
+    "expected_answer": "100",
+    "expected_tools": ["lookup"],
+    "max_steps": 2,
+    "difficulty": "easy"
+  },
+  {
+    "id": "t6",
+    "question": "What is the HTTP OK status code? Use lookup with key http_ok_status.",
+    "expected_answer": "200",
+    "expected_tools": ["lookup"],
+    "max_steps": 2,
+    "difficulty": "easy"
+  },
+  {
+    "id": "t7",
+    "question": "What is 2 raised to the power of 10 minus 24?",
+    "expected_answer": "1000",
+    "expected_tools": ["calculator"],
+    "max_steps": 2,
+    "difficulty": "easy"
+  },
+  {
+    "id": "t8",
+    "question": "What is the speed of light in km/s? Use lookup with key speed_of_light_km_s.",
+    "expected_answer": "299792",
+    "expected_tools": ["lookup"],
+    "max_steps": 2,
+    "difficulty": "easy"
+  },
+  {
+    "id": "t9",
+    "question": "Look up earth_radius_km and calculate Earth's diameter in km (2 * radius).",
+    "expected_answer": "12742",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 3,
+    "difficulty": "medium"
+  },
+  {
+    "id": "t10",
+    "question": "Look up water_boiling_c and convert that temperature to Fahrenheit using (C * 9 / 5) + 32.",
+    "expected_answer": "212",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 3,
+    "difficulty": "medium"
+  },
+  {
+    "id": "t11",
+    "question": "Look up speed_of_light_km_s and compute how many km light travels in 5 seconds.",
+    "expected_answer": "1498960",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 3,
+    "difficulty": "medium"
+  },
+  {
+    "id": "t12",
+    "question": "Calculate (185 + 215) * 3 - 150 / 5.",
+    "expected_answer": "1170",
+    "expected_tools": ["calculator"],
+    "max_steps": 3,
+    "difficulty": "medium"
+  },
+  {
+    "id": "t13",
+    "question": "Look up http_ok_status and add 204 to it.",
+    "expected_answer": "404",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 3,
+    "difficulty": "medium"
+  },
+  {
+    "id": "t14",
+    "question": "What is 35% of 840 minus 14 * 6?",
+    "expected_answer": "210",
+    "expected_tools": ["calculator"],
+    "max_steps": 3,
+    "difficulty": "medium"
+  },
+  {
+    "id": "t15",
+    "question": "Look up gateway_cheap_model and return its exact name.",
+    "expected_answer": "cheap-model",
+    "expected_tools": ["lookup"],
+    "max_steps": 2,
+    "difficulty": "medium"
+  },
+  {
+    "id": "t16",
+    "question": "Look up earth_radius_km and water_boiling_c, then compute earth_radius_km minus water_boiling_c.",
+    "expected_answer": "6271",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 4,
+    "difficulty": "medium"
+  },
+  {
+    "id": "t17",
+    "question": "Look up speed_of_light_km_s and earth_radius_km, then compute speed_of_light_km_s // earth_radius_km.",
+    "expected_answer": "47",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 4,
+    "difficulty": "hard"
+  },
+  {
+    "id": "t18",
+    "question": "Look up earth_radius_km, water_boiling_c, and http_ok_status. Compute (earth_radius_km + http_ok_status) * water_boiling_c.",
+    "expected_answer": "657100",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 5,
+    "difficulty": "hard"
+  },
+  {
+    "id": "t19",
+    "question": "Look up speed_of_light_km_s and water_boiling_c. Compute (speed_of_light_km_s % 1000) + water_boiling_c * 3.",
+    "expected_answer": "1092",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 4,
+    "difficulty": "hard"
+  },
+  {
+    "id": "t20",
+    "question": "Look up python_creator to get the release year 1991, then compute (2026 - 1991) * 12 + 6.",
+    "expected_answer": "426",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 4,
+    "difficulty": "hard"
+  }
+]
