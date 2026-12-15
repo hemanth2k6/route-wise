@@ -1,8 +1,17 @@
 from collections import Counter
+import json
 
 import pytest
 
-from eval import answers_match, evaluate, load_tasks, print_summary, score_task
+import llm_gateway.main as main
+from eval import (
+    answers_match,
+    evaluate,
+    evaluate_all_policies,
+    load_tasks,
+    print_summary,
+    score_task,
+)
 
 
 def test_tasks_json_schema_and_difficulty_mix() -> None:
@@ -92,3 +101,81 @@ def test_evaluate_computes_metrics_and_prints_summary(capsys) -> None:
 def test_evaluate_rejects_unknown_policy() -> None:
     with pytest.raises(ValueError):
         evaluate(load_tasks()[:1], policy="invalid_policy")
+
+
+def test_evaluate_all_policies_runs_agent_sequentially_without_cache(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    db_path = tmp_path / "eval_run.db"
+    monkeypatch.setenv("LLM_GATEWAY_DB_PATH", str(db_path))
+    main.RESPONSE_CACHE.clear()
+
+    tasks = [
+        {
+            "id": "t_easy",
+            "question": "What is 2 + 3?",
+            "expected_answer": "5",
+            "expected_tools": ["calculator"],
+            "max_steps": 2,
+            "difficulty": "easy",
+        },
+        {
+            "id": "t_code",
+            "question": "Analyze 10 * 2",
+            "expected_answer": "20",
+            "expected_tools": ["calculator"],
+            "max_steps": 2,
+            "difficulty": "medium",
+        },
+    ]
+
+    recorded_calls: list[tuple[str, float, str]] = []
+
+    async def fake_call_provider(
+        model: str, messages: list[dict[str, str]], temperature: float = 0
+    ) -> dict:
+        last_content = messages[-1]["content"]
+        recorded_calls.append((model, temperature, last_content))
+        if last_content.startswith("Tool 'calculator' result: "):
+            value = last_content.split("result: ", 1)[1]
+            reply = json.dumps({"final_answer": value})
+        elif "2 + 3" in last_content:
+            reply = json.dumps({"tool": "calculator", "args": "2 + 3"})
+        else:
+            reply = json.dumps({"tool": "calculator", "args": "10 * 2"})
+        return {
+            "choices": [{"message": {"content": reply}}],
+            "usage": {"prompt_tokens": 50, "completion_tokens": 20},
+        }
+
+    monkeypatch.setattr(main, "call_provider", fake_call_provider)
+
+    summaries = evaluate_all_policies(tasks)
+
+    assert [s["policy"] for s in summaries] == [
+        "always_cheap",
+        "always_strong",
+        "router",
+    ]
+    assert all(s["pass_rate"] == 1.0 for s in summaries)
+    assert all(s["avg_tool_score"] == 1.0 for s in summaries)
+    assert all(s["avg_step_score"] == 1.0 for s in summaries)
+
+    # Every call used temperature=0 and caching was skipped
+    assert len(recorded_calls) == 12
+    assert all(temp == 0 for _, temp, _ in recorded_calls)
+    assert main.RESPONSE_CACHE == {}
+
+    # Models per policy (2 tasks * 2 agent iterations = 4 calls per policy):
+    # always_cheap -> all cheap-model
+    assert [m for m, _, _ in recorded_calls[:4]] == ["cheap-model"] * 4
+    # always_strong -> all strong-model
+    assert [m for m, _, _ in recorded_calls[4:8]] == ["strong-model"] * 4
+    # router -> task 1 ("What is 2 + 3?") cheap, task 2 ("Analyze ...") strong on turn 1, cheap on tool-result turn
+    assert recorded_calls[8][0] == "cheap-model"
+    assert recorded_calls[10][0] == "strong-model"
+
+    out = capsys.readouterr().out
+    assert "Policy: always_cheap" in out
+    assert "Policy: always_strong" in out
+    assert "Policy: router" in out

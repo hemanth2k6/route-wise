@@ -14,12 +14,12 @@ from typing import Any
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
 
 from llm_gateway.db import DEFAULT_DB_PATH, init_db, log_request
 from llm_gateway.models import ChatRequest, ChatResponse
 from llm_gateway.pricing import calculate_cost
-from llm_gateway.router import route
+from llm_gateway.router import CHEAP_MODEL, STRONG_MODEL, route
 
 load_dotenv()
 
@@ -194,12 +194,38 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="llm-gateway", version="0.1.0", lifespan=lifespan)
 
 
+def _resolve_model_for_policy(
+    messages: list[dict[str, str]],
+    policy: str,
+) -> tuple[str, str]:
+    normalized = policy.strip().lower()
+    if normalized == "router":
+        return route(messages)
+    if normalized == "always_cheap":
+        return CHEAP_MODEL, "policy_always_cheap"
+    if normalized == "always_strong":
+        return STRONG_MODEL, "policy_always_strong"
+    raise HTTPException(status_code=400, detail=f"Invalid route policy: {policy}")
+
+
 @app.post("/v1/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest) -> ChatResponse:
+async def chat(
+    request: ChatRequest,
+    no_cache: bool = Query(default=False),
+    x_bypass_cache: str | None = Header(default=None),
+    x_route_policy: str | None = Header(default=None),
+) -> ChatResponse:
     """Forward chat messages to the routed provider and log usage."""
     messages = [message.model_dump() for message in request.messages]
-    model, route_reason = route(messages)
-    cacheable = request.temperature == 0
+    model, route_reason = _resolve_model_for_policy(
+        messages, x_route_policy or "router"
+    )
+    skip_cache = no_cache or (x_bypass_cache or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    cacheable = request.temperature == 0 and not skip_cache
     cache_key = (
         make_cache_key(model, messages, request.temperature) if cacheable else None
     )

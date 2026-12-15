@@ -106,9 +106,16 @@ def _parse_agent_json(text: str) -> dict[str, Any]:
 async def _call_gateway(
     client: httpx.AsyncClient,
     messages: list[dict[str, str]],
+    *,
+    policy: str = "router",
+    bypass_cache: bool = False,
 ) -> str:
+    headers: dict[str, str] = {"X-Route-Policy": policy}
+    if bypass_cache:
+        headers["X-Bypass-Cache"] = "true"
     response = await client.post(
         "/v1/chat",
+        headers=headers,
         json={"messages": messages, "temperature": 0},
     )
     response.raise_for_status()
@@ -119,6 +126,8 @@ async def run_agent(
     query: str,
     *,
     max_iterations: int = MAX_ITERATIONS,
+    policy: str = "router",
+    bypass_cache: bool = False,
 ) -> dict[str, Any]:
     """Run the minimal tool-calling agent loop through the /v1/chat gateway."""
     init_db(get_db_path())
@@ -134,7 +143,12 @@ async def run_agent(
         base_url="http://gateway",
     ) as client:
         for _ in range(max_iterations):
-            raw_reply = await _call_gateway(client, messages)
+            raw_reply = await _call_gateway(
+                client,
+                messages,
+                policy=policy,
+                bypass_cache=bypass_cache,
+            )
             try:
                 parsed = _parse_agent_json(raw_reply)
             except (json.JSONDecodeError, ValueError) as exc:

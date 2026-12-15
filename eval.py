@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import re
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable
+
+import httpx
+
+from llm_gateway.agent import run_agent
 
 VALID_POLICIES = ("always_cheap", "always_strong", "router")
 DEFAULT_TASKS_PATH = Path(__file__).parent / "tasks.json"
@@ -71,14 +76,23 @@ def score_task(task: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def run_agent_placeholder(task: dict[str, Any], policy: str) -> dict[str, Any]:
-    """Placeholder runner (LLM execution intentionally not wired yet)."""
-    _ = task, policy
-    return {
-        "final_answer": None,
-        "tools_called": [],
-        "success": False,
-    }
+def run_agent_task(task: dict[str, Any], policy: str) -> dict[str, Any]:
+    """Run one evaluation task through the agent with caching disabled."""
+    try:
+        return asyncio.run(
+            run_agent(
+                task["question"],
+                policy=policy,
+                bypass_cache=True,
+            )
+        )
+    except httpx.HTTPError as exc:
+        return {
+            "final_answer": None,
+            "error": str(exc),
+            "tools_called": [],
+            "success": False,
+        }
 
 
 def evaluate(
@@ -92,7 +106,7 @@ def evaluate(
     if not tasks:
         raise ValueError("Task list must not be empty")
 
-    active_runner = runner or run_agent_placeholder
+    active_runner = runner or run_agent_task
     results = [score_task(task, active_runner(task, policy)) for task in tasks]
 
     total = len(results)
@@ -111,6 +125,22 @@ def evaluate(
     }
 
 
+def evaluate_all_policies(
+    tasks: list[dict[str, Any]],
+    policies: tuple[str, ...] = VALID_POLICIES,
+    runner: Callable[[dict[str, Any], str], dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Run evaluation sequentially for each policy and print per-policy summaries."""
+    summaries: list[dict[str, Any]] = []
+    for index, policy in enumerate(policies):
+        summary = evaluate(tasks, policy=policy, runner=runner)
+        if index > 0:
+            print()
+        print_summary(summary)
+        summaries.append(summary)
+    return summaries
+
+
 def print_summary(summary: dict[str, Any]) -> None:
     """Print evaluation summary metrics."""
     print(f"Policy: {summary['policy']}")
@@ -124,9 +154,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate llm-gateway agent tasks.")
     parser.add_argument(
         "--policy",
-        choices=VALID_POLICIES,
-        default="router",
-        help="Routing policy to evaluate.",
+        choices=("all", *VALID_POLICIES),
+        default="all",
+        help="Routing policy to evaluate (default: all sequentially).",
     )
     parser.add_argument(
         "--tasks",
@@ -136,8 +166,11 @@ def main() -> None:
     args = parser.parse_args()
 
     tasks = load_tasks(args.tasks)
-    summary = evaluate(tasks, policy=args.policy)
-    print_summary(summary)
+    if args.policy == "all":
+        evaluate_all_policies(tasks)
+    else:
+        summary = evaluate(tasks, policy=args.policy)
+        print_summary(summary)
 
 
 if __name__ == "__main__":

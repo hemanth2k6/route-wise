@@ -433,3 +433,78 @@ def test_v1_chat_routes_code_to_strong_model_and_logs_reason(
     assert rows[0]["model"] == "strong-model"
     assert rows[0]["route_reason"] == "has_code"
     assert rows[0]["status"] == "success"
+
+
+def test_v1_chat_bypass_cache_skips_lookup_and_write(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "bypass_cache.db"
+    monkeypatch.setenv("LLM_GATEWAY_DB_PATH", str(db_path))
+
+    calls = 0
+
+    async def fake_call_provider(
+        model: str, messages: list[dict[str, str]], temperature: float = 0
+    ) -> dict:
+        nonlocal calls
+        calls += 1
+        return {
+            "choices": [{"message": {"content": f"Reply #{calls}"}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 50},
+        }
+
+    monkeypatch.setattr(main, "call_provider", fake_call_provider)
+
+    payload = {"messages": [{"role": "user", "content": "Hello"}], "temperature": 0}
+    with TestClient(main.app) as client:
+        # 1. Bypass cache header skips cache write
+        r1 = client.post("/v1/chat", json=payload, headers={"X-Bypass-Cache": "true"})
+        assert r1.status_code == 200
+        assert r1.json()["answer"] == "Reply #1"
+        assert main.RESPONSE_CACHE == {}
+
+        # 2. Normal request populates cache
+        r2 = client.post("/v1/chat", json=payload)
+        assert r2.status_code == 200
+        assert r2.json()["answer"] == "Reply #2"
+        assert len(main.RESPONSE_CACHE) == 1
+
+        # 3. Bypass cache skips lookup even though entry is cached
+        r3 = client.post("/v1/chat?no_cache=true", json=payload)
+        assert r3.status_code == 200
+        assert r3.json()["answer"] == "Reply #3"
+        assert r3.json()["model_used"] == "cheap-model"
+
+    assert calls == 3
+
+
+def test_v1_chat_route_policy_header_overrides_router(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "policy_override.db"
+    monkeypatch.setenv("LLM_GATEWAY_DB_PATH", str(db_path))
+
+    seen_models: list[str] = []
+
+    async def fake_call_provider(
+        model: str, messages: list[dict[str, str]], temperature: float = 0
+    ) -> dict:
+        seen_models.append(model)
+        return {
+            "choices": [{"message": {"content": "ok"}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 50},
+        }
+
+    monkeypatch.setattr(main, "call_provider", fake_call_provider)
+
+    with TestClient(main.app) as client:
+        r_cheap = client.post(
+            "/v1/chat",
+            json={"messages": [{"role": "user", "content": "def f(): pass"}]},
+            headers={"X-Route-Policy": "always_cheap"},
+        )
+        r_strong = client.post(
+            "/v1/chat",
+            json={"messages": [{"role": "user", "content": "hi"}]},
+            headers={"X-Route-Policy": "always_strong"},
+        )
+
+    assert r_cheap.status_code == 200
+    assert r_strong.status_code == 200
+    assert seen_models == ["cheap-model", "strong-model"]
