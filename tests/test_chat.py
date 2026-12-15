@@ -88,3 +88,107 @@ async def test_call_provider_uses_openai_compatible_format(monkeypatch) -> None:
         },
     }
     assert result["choices"][0]["message"]["content"] == "ok"
+
+
+@pytest.mark.anyio
+async def test_call_provider_retries_twice_on_429_then_succeeds(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_BASE_URL", "https://example.test/v1")
+    monkeypatch.setenv("LLM_API_KEY", "test-secret-key")
+
+    sleep_delays: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleep_delays.append(delay)
+
+    monkeypatch.setattr(main.asyncio, "sleep", fake_sleep)
+
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= 2:
+            return httpx.Response(429, request=request)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "recovered"}}],
+                "usage": {"prompt_tokens": 20, "completion_tokens": 10},
+            },
+        )
+
+    result = await main.call_provider(
+        "cheap-model",
+        [{"role": "user", "content": "Retry me"}],
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert attempts == 3
+    assert len(sleep_delays) == 2
+    assert 1.0 <= sleep_delays[0] <= 1.5
+    assert 2.0 <= sleep_delays[1] <= 2.5
+    assert result["choices"][0]["message"]["content"] == "recovered"
+
+
+@pytest.mark.anyio
+async def test_call_provider_401_raises_immediately_without_retry(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_BASE_URL", "https://example.test/v1")
+    monkeypatch.setenv("LLM_API_KEY", "bad-key")
+
+    sleep_delays: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleep_delays.append(delay)
+
+    monkeypatch.setattr(main.asyncio, "sleep", fake_sleep)
+
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(401, request=request)
+
+    with pytest.raises(httpx.HTTPStatusError) as exc_info:
+        await main.call_provider(
+            "cheap-model",
+            [{"role": "user", "content": "Hello"}],
+            transport=httpx.MockTransport(handler),
+        )
+
+    assert exc_info.value.response.status_code == 401
+    assert attempts == 1
+    assert sleep_delays == []
+
+
+@pytest.mark.anyio
+async def test_call_provider_retries_up_to_3_times_on_timeout(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_BASE_URL", "https://example.test/v1")
+    monkeypatch.setenv("LLM_API_KEY", "test-secret-key")
+
+    sleep_delays: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleep_delays.append(delay)
+
+    monkeypatch.setattr(main.asyncio, "sleep", fake_sleep)
+
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    with pytest.raises(httpx.TimeoutException):
+        await main.call_provider(
+            "cheap-model",
+            [{"role": "user", "content": "Timeout"}],
+            transport=httpx.MockTransport(handler),
+        )
+
+    assert attempts == 4
+    assert len(sleep_delays) == 3
+    assert 1.0 <= sleep_delays[0] <= 1.5
+    assert 2.0 <= sleep_delays[1] <= 2.5
+    assert 4.0 <= sleep_delays[2] <= 4.5

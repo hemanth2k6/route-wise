@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+import random
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -21,11 +23,16 @@ load_dotenv()
 
 DEFAULT_MODEL = "cheap-model"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
+MAX_RETRIES = 3
 
 
 def get_db_path() -> Path:
     """Resolve the configured SQLite database path."""
     return Path(os.getenv("LLM_GATEWAY_DB_PATH", str(DEFAULT_DB_PATH)))
+
+
+def _is_retryable_status(status_code: int) -> bool:
+    return status_code == 429 or 500 <= status_code < 600
 
 
 async def call_provider(
@@ -34,7 +41,7 @@ async def call_provider(
     *,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, Any]:
-    """Send a chat completion request to an OpenAI-compatible provider."""
+    """Send a chat completion request to an OpenAI-compatible provider with retries."""
     load_dotenv()
     base_url = os.getenv("LLM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
     api_key = os.getenv("LLM_API_KEY", "")
@@ -43,14 +50,29 @@ async def call_provider(
     if transport is not None:
         client_kwargs["transport"] = transport
 
+    attempt = 0
     async with httpx.AsyncClient(**client_kwargs) as client:
-        response = await client.post(
-            f"{base_url}/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}"},
-            json={"model": model, "messages": messages, "temperature": 0},
-        )
-        response.raise_for_status()
-        return response.json()
+        for attempt_number in range(1, MAX_RETRIES + 2):
+            attempt = attempt_number
+            try:
+                response = await client.post(
+                    f"{base_url}/chat/completions",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    json={"model": model, "messages": messages, "temperature": 0},
+                )
+                response.raise_for_status()
+                return response.json()
+            except httpx.TimeoutException:
+                if attempt > MAX_RETRIES:
+                    raise
+            except httpx.HTTPStatusError as exc:
+                if not _is_retryable_status(exc.response.status_code) or attempt > MAX_RETRIES:
+                    raise
+
+            delay = (2 ** (attempt - 1)) + random.uniform(0, 0.5)
+            await asyncio.sleep(delay)
+
+    raise RuntimeError(f"Provider call failed after {attempt} attempts")
 
 
 @asynccontextmanager
