@@ -124,7 +124,6 @@ async def call_provider(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> ProviderResult:
     """Send a chat completion request with retries and optional fallback model."""
-    load_dotenv()
     base_url = os.getenv("LLM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
     api_key = os.getenv("LLM_API_KEY", "")
     fallback_model = os.getenv("FALLBACK_MODEL", "").strip()

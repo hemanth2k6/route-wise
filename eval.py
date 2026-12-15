@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import re
+from contextlib import closing
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable
@@ -13,6 +14,8 @@ from typing import Any, Callable
 import httpx
 
 from llm_gateway.agent import run_agent
+from llm_gateway.db import get_connection
+from llm_gateway.main import get_db_path
 
 VALID_POLICIES = ("always_cheap", "always_strong", "router")
 DEFAULT_TASKS_PATH = Path(__file__).parent / "tasks.json"
@@ -95,6 +98,27 @@ def run_agent_task(task: dict[str, Any], policy: str) -> dict[str, Any]:
         }
 
 
+def _get_max_log_id(db_path: Path) -> int:
+    if not db_path.exists():
+        return 0
+    with closing(get_connection(db_path)) as conn:
+        row = conn.execute(
+            "SELECT COALESCE(MAX(id), 0) AS max_id FROM request_logs"
+        ).fetchone()
+    return int(row["max_id"]) if row else 0
+
+
+def _get_cost_since(db_path: Path, after_id: int) -> float:
+    if not db_path.exists():
+        return 0.0
+    with closing(get_connection(db_path)) as conn:
+        row = conn.execute(
+            "SELECT COALESCE(SUM(cost), 0.0) AS total_cost FROM request_logs WHERE id > ?",
+            (after_id,),
+        ).fetchone()
+    return float(row["total_cost"]) if row else 0.0
+
+
 def evaluate(
     tasks: list[dict[str, Any]],
     policy: str = "router",
@@ -106,6 +130,9 @@ def evaluate(
     if not tasks:
         raise ValueError("Task list must not be empty")
 
+    db_path = get_db_path()
+    start_log_id = _get_max_log_id(db_path)
+
     active_runner = runner or run_agent_task
     results = [score_task(task, active_runner(task, policy)) for task in tasks]
 
@@ -113,6 +140,7 @@ def evaluate(
     pass_rate = sum(item["answer_score"] for item in results) / total
     avg_tool_score = sum(item["tool_score"] for item in results) / total
     avg_step_score = sum(item["step_score"] for item in results) / total
+    total_cost = _get_cost_since(db_path, start_log_id)
 
     return {
         "policy": policy,
@@ -121,19 +149,34 @@ def evaluate(
         "pass_rate": pass_rate,
         "avg_tool_score": avg_tool_score,
         "avg_step_score": avg_step_score,
+        "total_cost": total_cost,
+        "cost_per_task": total_cost / total,
         "results": results,
     }
+
+
+def save_summary(summary: dict[str, Any], output_dir: str | Path = ".") -> Path:
+    """Save a policy evaluation summary to eval_<policy>.json."""
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"eval_{summary['policy']}.json"
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(summary, f, indent=2)
+    return out_path
 
 
 def evaluate_all_policies(
     tasks: list[dict[str, Any]],
     policies: tuple[str, ...] = VALID_POLICIES,
     runner: Callable[[dict[str, Any], str], dict[str, Any]] | None = None,
+    output_dir: str | Path | None = None,
 ) -> list[dict[str, Any]]:
     """Run evaluation sequentially for each policy and print per-policy summaries."""
     summaries: list[dict[str, Any]] = []
     for index, policy in enumerate(policies):
         summary = evaluate(tasks, policy=policy, runner=runner)
+        if output_dir is not None:
+            save_summary(summary, output_dir=output_dir)
         if index > 0:
             print()
         print_summary(summary)
@@ -148,6 +191,7 @@ def print_summary(summary: dict[str, Any]) -> None:
     print(f"pass_rate (answer): {summary['pass_rate']:.2%}")
     print(f"avg tool_score: {summary['avg_tool_score']:.2f}")
     print(f"avg step_score: {summary['avg_step_score']:.2f}")
+    print(f"total_cost: ${summary.get('total_cost', 0.0):.6f}")
 
 
 def main() -> None:
@@ -163,13 +207,19 @@ def main() -> None:
         default=str(DEFAULT_TASKS_PATH),
         help="Path to tasks.json.",
     )
+    parser.add_argument(
+        "--output-dir",
+        default=".",
+        help="Directory to write eval_<policy>.json result files.",
+    )
     args = parser.parse_args()
 
     tasks = load_tasks(args.tasks)
     if args.policy == "all":
-        evaluate_all_policies(tasks)
+        evaluate_all_policies(tasks, output_dir=args.output_dir)
     else:
         summary = evaluate(tasks, policy=args.policy)
+        save_summary(summary, output_dir=args.output_dir)
         print_summary(summary)
 
 

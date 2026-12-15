@@ -12,6 +12,7 @@ from eval import (
     print_summary,
     score_task,
 )
+from plot_results import DEFAULT_RESULT_FILES, load_eval_results, plot_cost_vs_pass_rate
 
 
 def test_tasks_json_schema_and_difficulty_mix() -> None:
@@ -150,7 +151,7 @@ def test_evaluate_all_policies_runs_agent_sequentially_without_cache(
 
     monkeypatch.setattr(main, "call_provider", fake_call_provider)
 
-    summaries = evaluate_all_policies(tasks)
+    summaries = evaluate_all_policies(tasks, output_dir=tmp_path)
 
     assert [s["policy"] for s in summaries] == [
         "always_cheap",
@@ -160,6 +161,7 @@ def test_evaluate_all_policies_runs_agent_sequentially_without_cache(
     assert all(s["pass_rate"] == 1.0 for s in summaries)
     assert all(s["avg_tool_score"] == 1.0 for s in summaries)
     assert all(s["avg_step_score"] == 1.0 for s in summaries)
+    assert summaries[0]["total_cost"] < summaries[2]["total_cost"] < summaries[1]["total_cost"]
 
     # Every call used temperature=0 and caching was skipped
     assert len(recorded_calls) == 12
@@ -179,3 +181,11 @@ def test_evaluate_all_policies_runs_agent_sequentially_without_cache(
     assert "Policy: always_cheap" in out
     assert "Policy: always_strong" in out
     assert "Policy: router" in out
+
+    result_paths = [tmp_path / name for name in DEFAULT_RESULT_FILES]
+    assert all(path.exists() for path in result_paths)
+
+    loaded = load_eval_results(result_paths)
+    png_path = plot_cost_vs_pass_rate(loaded, output_path=tmp_path / "results.png")
+    assert png_path.exists()
+    assert png_path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
