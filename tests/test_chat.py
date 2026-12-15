@@ -508,3 +508,40 @@ def test_v1_chat_route_policy_header_overrides_router(monkeypatch, tmp_path) -> 
     assert r_cheap.status_code == 200
     assert r_strong.status_code == 200
     assert seen_models == ["cheap-model", "strong-model"]
+
+
+@pytest.mark.anyio
+async def test_call_provider_resolves_gemini_models_when_using_gemini_base_url(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv(
+        "LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai"
+    )
+    monkeypatch.setenv("LLM_API_KEY", "test-gemini-key")
+    monkeypatch.setenv("LLM_MODEL", "gemini-2.5-flash-lite")
+    monkeypatch.setenv("FALLBACK_MODEL", "gemini-2.5-flash")
+
+    sent_models: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        sent_models.append(body["model"])
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "ok"}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    cheap_res = await main.call_provider(
+        "cheap-model", [{"role": "user", "content": "hi"}], transport=transport
+    )
+    strong_res = await main.call_provider(
+        "strong-model", [{"role": "user", "content": "def f(): pass"}], transport=transport
+    )
+
+    assert sent_models == ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
+    assert cheap_res.model_used == "gemini-2.5-flash-lite"
+    assert strong_res.model_used == "gemini-2.5-flash"

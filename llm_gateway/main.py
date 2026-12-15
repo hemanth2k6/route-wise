@@ -116,6 +116,16 @@ async def _call_with_retries(
     raise RuntimeError(f"Provider call failed after {attempt} attempts")
 
 
+def _resolve_provider_model(model: str, base_url: str) -> str:
+    if "generativelanguage.googleapis.com" not in base_url:
+        return model
+    if model == CHEAP_MODEL:
+        return os.getenv("LLM_MODEL", "gemini-2.5-flash-lite").strip() or model
+    if model == STRONG_MODEL:
+        return os.getenv("FALLBACK_MODEL", "gemini-2.5-flash").strip() or model
+    return model
+
+
 async def call_provider(
     model: str,
     messages: list[dict[str, str]],
@@ -127,6 +137,7 @@ async def call_provider(
     base_url = os.getenv("LLM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
     api_key = os.getenv("LLM_API_KEY", "")
     fallback_model = os.getenv("FALLBACK_MODEL", "").strip()
+    provider_model = _resolve_provider_model(model, base_url)
 
     resolved_transport = transport if transport is not None else get_http_transport()
     client_kwargs: dict[str, Any] = {}
@@ -137,11 +148,11 @@ async def call_provider(
     async with httpx.AsyncClient(**client_kwargs) as client:
         try:
             data = await _call_with_retries(
-                client, base_url, api_key, model, messages, temperature
+                client, base_url, api_key, provider_model, messages, temperature
             )
             return ProviderResult(
                 data,
-                model_used=model,
+                model_used=provider_model,
                 status="success",
                 route_reason="default",
             )
