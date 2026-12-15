@@ -19,6 +19,7 @@ from fastapi import FastAPI, HTTPException
 from llm_gateway.db import DEFAULT_DB_PATH, init_db, log_request
 from llm_gateway.models import ChatRequest, ChatResponse
 from llm_gateway.pricing import calculate_cost
+from llm_gateway.router import route
 
 load_dotenv()
 
@@ -195,9 +196,9 @@ app = FastAPI(title="llm-gateway", version="0.1.0", lifespan=lifespan)
 
 @app.post("/v1/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest) -> ChatResponse:
-    """Forward chat messages to the configured provider and log usage."""
-    model = os.getenv("LLM_MODEL", DEFAULT_MODEL)
+    """Forward chat messages to the routed provider and log usage."""
     messages = [message.model_dump() for message in request.messages]
+    model, route_reason = route(messages)
     cacheable = request.temperature == 0
     cache_key = (
         make_cache_key(model, messages, request.temperature) if cacheable else None
@@ -230,7 +231,10 @@ async def chat(request: ChatRequest) -> ChatResponse:
 
     actual_model = getattr(provider_response, "model_used", model)
     status = getattr(provider_response, "status", "success")
-    route_reason = getattr(provider_response, "route_reason", "default")
+    if status == "fallback":
+        route_reason = getattr(
+            provider_response, "route_reason", "primary_failed_fallback"
+        )
 
     answer = provider_response["choices"][0]["message"]["content"]
     usage = provider_response["usage"]

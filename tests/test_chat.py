@@ -391,3 +391,45 @@ def test_v1_chat_temperature_1_is_never_cached(monkeypatch, tmp_path) -> None:
         rows = conn.execute("SELECT status FROM request_logs ORDER BY id").fetchall()
 
     assert [row["status"] for row in rows] == ["success", "success"]
+
+
+def test_v1_chat_routes_code_to_strong_model_and_logs_reason(
+    monkeypatch, tmp_path
+) -> None:
+    db_path = tmp_path / "routed_code.db"
+    monkeypatch.setenv("LLM_GATEWAY_DB_PATH", str(db_path))
+
+    seen_models: list[str] = []
+
+    async def fake_call_provider(
+        model: str, messages: list[dict[str, str]], temperature: float = 0
+    ) -> dict:
+        seen_models.append(model)
+        return {
+            "choices": [{"message": {"content": "Looks good"}}],
+            "usage": {"prompt_tokens": 1_000, "completion_tokens": 500},
+        }
+
+    monkeypatch.setattr(main, "call_provider", fake_call_provider)
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/v1/chat",
+            json={"messages": [{"role": "user", "content": "def add(a, b): return a + b"}]},
+        )
+
+    assert response.status_code == 200
+    assert seen_models == ["strong-model"]
+    assert response.json() == {
+        "answer": "Looks good",
+        "model_used": "strong-model",
+        "cost": pytest.approx(0.001),
+    }
+
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute("SELECT * FROM request_logs").fetchall()
+
+    assert len(rows) == 1
+    assert rows[0]["model"] == "strong-model"
+    assert rows[0]["route_reason"] == "has_code"
+    assert rows[0]["status"] == "success"
