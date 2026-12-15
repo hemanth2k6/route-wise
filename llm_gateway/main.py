@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 
 from llm_gateway.db import DEFAULT_DB_PATH, init_db, log_request
 from llm_gateway.models import ChatRequest, ChatResponse
@@ -26,13 +26,76 @@ DEFAULT_BASE_URL = "https://api.openai.com/v1"
 MAX_RETRIES = 3
 
 
+class ProviderResult(dict):
+    """Provider JSON payload annotated with routing and status metadata."""
+
+    def __init__(
+        self,
+        data: dict[str, Any],
+        *,
+        model_used: str,
+        status: str = "success",
+        route_reason: str = "default",
+    ) -> None:
+        super().__init__(data)
+        self.model_used = model_used
+        self.status = status
+        self.route_reason = route_reason
+
+
 def get_db_path() -> Path:
     """Resolve the configured SQLite database path."""
     return Path(os.getenv("LLM_GATEWAY_DB_PATH", str(DEFAULT_DB_PATH)))
 
 
+def get_http_transport() -> httpx.AsyncBaseTransport | None:
+    """Return an optional custom HTTP transport (used in tests)."""
+    return None
+
+
 def _is_retryable_status(status_code: int) -> bool:
     return status_code == 429 or 500 <= status_code < 600
+
+
+async def _post_chat_completion(
+    client: httpx.AsyncClient,
+    base_url: str,
+    api_key: str,
+    model: str,
+    messages: list[dict[str, str]],
+) -> dict[str, Any]:
+    response = await client.post(
+        f"{base_url}/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={"model": model, "messages": messages, "temperature": 0},
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def _call_with_retries(
+    client: httpx.AsyncClient,
+    base_url: str,
+    api_key: str,
+    model: str,
+    messages: list[dict[str, str]],
+) -> dict[str, Any]:
+    attempt = 0
+    for attempt_number in range(1, MAX_RETRIES + 2):
+        attempt = attempt_number
+        try:
+            return await _post_chat_completion(client, base_url, api_key, model, messages)
+        except httpx.TimeoutException:
+            if attempt > MAX_RETRIES:
+                raise
+        except httpx.HTTPStatusError as exc:
+            if not _is_retryable_status(exc.response.status_code) or attempt > MAX_RETRIES:
+                raise
+
+        delay = (2 ** (attempt - 1)) + random.uniform(0, 0.5)
+        await asyncio.sleep(delay)
+
+    raise RuntimeError(f"Provider call failed after {attempt} attempts")
 
 
 async def call_provider(
@@ -40,39 +103,64 @@ async def call_provider(
     messages: list[dict[str, str]],
     *,
     transport: httpx.AsyncBaseTransport | None = None,
-) -> dict[str, Any]:
-    """Send a chat completion request to an OpenAI-compatible provider with retries."""
+) -> ProviderResult:
+    """Send a chat completion request with retries and optional fallback model."""
     load_dotenv()
     base_url = os.getenv("LLM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
     api_key = os.getenv("LLM_API_KEY", "")
+    fallback_model = os.getenv("FALLBACK_MODEL", "").strip()
 
+    resolved_transport = transport if transport is not None else get_http_transport()
     client_kwargs: dict[str, Any] = {}
-    if transport is not None:
-        client_kwargs["transport"] = transport
+    if resolved_transport is not None:
+        client_kwargs["transport"] = resolved_transport
 
-    attempt = 0
+    start = time.perf_counter()
     async with httpx.AsyncClient(**client_kwargs) as client:
-        for attempt_number in range(1, MAX_RETRIES + 2):
-            attempt = attempt_number
-            try:
-                response = await client.post(
-                    f"{base_url}/chat/completions",
-                    headers={"Authorization": f"Bearer {api_key}"},
-                    json={"model": model, "messages": messages, "temperature": 0},
-                )
-                response.raise_for_status()
-                return response.json()
-            except httpx.TimeoutException:
-                if attempt > MAX_RETRIES:
-                    raise
-            except httpx.HTTPStatusError as exc:
-                if not _is_retryable_status(exc.response.status_code) or attempt > MAX_RETRIES:
-                    raise
+        try:
+            data = await _call_with_retries(client, base_url, api_key, model, messages)
+            return ProviderResult(
+                data,
+                model_used=model,
+                status="success",
+                route_reason="default",
+            )
+        except httpx.HTTPStatusError as exc:
+            if not _is_retryable_status(exc.response.status_code) or not fallback_model:
+                raise
+        except httpx.TimeoutException:
+            if not fallback_model:
+                raise
 
-            delay = (2 ** (attempt - 1)) + random.uniform(0, 0.5)
-            await asyncio.sleep(delay)
-
-    raise RuntimeError(f"Provider call failed after {attempt} attempts")
+        try:
+            data = await _post_chat_completion(
+                client, base_url, api_key, fallback_model, messages
+            )
+            return ProviderResult(
+                data,
+                model_used=fallback_model,
+                status="fallback",
+                route_reason="primary_failed_fallback",
+            )
+        except httpx.HTTPError as exc:
+            latency_ms = int((time.perf_counter() - start) * 1000)
+            db_path = get_db_path()
+            init_db(db_path)
+            log_request(
+                timestamp=datetime.now(timezone.utc).isoformat(),
+                model=fallback_model,
+                prompt_tokens=0,
+                completion_tokens=0,
+                latency_ms=latency_ms,
+                cost=0.0,
+                status="failed",
+                route_reason="primary_failed_fallback",
+                db_path=db_path,
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Primary and fallback models failed",
+            ) from exc
 
 
 @asynccontextmanager
@@ -95,23 +183,27 @@ async def chat(request: ChatRequest) -> ChatResponse:
     provider_response = await call_provider(model, messages)
     latency_ms = int((time.perf_counter() - start) * 1000)
 
+    actual_model = getattr(provider_response, "model_used", model)
+    status = getattr(provider_response, "status", "success")
+    route_reason = getattr(provider_response, "route_reason", "default")
+
     answer = provider_response["choices"][0]["message"]["content"]
     usage = provider_response["usage"]
     prompt_tokens = int(usage["prompt_tokens"])
     completion_tokens = int(usage["completion_tokens"])
 
-    cost = calculate_cost(model, prompt_tokens, completion_tokens)
+    cost = calculate_cost(actual_model, prompt_tokens, completion_tokens)
 
     log_request(
         timestamp=datetime.now(timezone.utc).isoformat(),
-        model=model,
+        model=actual_model,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
         latency_ms=latency_ms,
         cost=cost,
-        status="success",
-        route_reason="default",
+        status=status,
+        route_reason=route_reason,
         db_path=get_db_path(),
     )
 
-    return ChatResponse(answer=answer, model_used=model, cost=cost)
+    return ChatResponse(answer=answer, model_used=actual_model, cost=cost)

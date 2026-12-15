@@ -165,6 +165,7 @@ async def test_call_provider_401_raises_immediately_without_retry(monkeypatch) -
 async def test_call_provider_retries_up_to_3_times_on_timeout(monkeypatch) -> None:
     monkeypatch.setenv("LLM_BASE_URL", "https://example.test/v1")
     monkeypatch.setenv("LLM_API_KEY", "test-secret-key")
+    monkeypatch.delenv("FALLBACK_MODEL", raising=False)
 
     sleep_delays: list[float] = []
 
@@ -192,3 +193,112 @@ async def test_call_provider_retries_up_to_3_times_on_timeout(monkeypatch) -> No
     assert 1.0 <= sleep_delays[0] <= 1.5
     assert 2.0 <= sleep_delays[1] <= 2.5
     assert 4.0 <= sleep_delays[2] <= 4.5
+
+
+def test_v1_chat_fallback_succeeds_and_logs_fallback(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "fallback.db"
+    monkeypatch.setenv("LLM_GATEWAY_DB_PATH", str(db_path))
+    monkeypatch.setenv("LLM_BASE_URL", "https://example.test/v1")
+    monkeypatch.setenv("LLM_API_KEY", "test-secret-key")
+    monkeypatch.setenv("LLM_MODEL", "cheap-model")
+    monkeypatch.setenv("FALLBACK_MODEL", "strong-model")
+
+    async def fake_sleep(_: float) -> None:
+        return None
+
+    monkeypatch.setattr(main.asyncio, "sleep", fake_sleep)
+
+    seen_models: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        seen_models.append(body["model"])
+        if body["model"] == "cheap-model":
+            return httpx.Response(503, request=request)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "from fallback"}}],
+                "usage": {"prompt_tokens": 1_000, "completion_tokens": 500},
+            },
+        )
+
+    monkeypatch.setattr(main, "get_http_transport", lambda: httpx.MockTransport(handler))
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/v1/chat",
+            json={"messages": [{"role": "user", "content": "Help"}]},
+        )
+
+    assert response.status_code == 200
+    expected_cost = 0.001  # (1000 * 0.50 + 500 * 1.00) / 1_000_000
+    assert response.json() == {
+        "answer": "from fallback",
+        "model_used": "strong-model",
+        "cost": pytest.approx(expected_cost),
+    }
+    assert seen_models == [
+        "cheap-model",
+        "cheap-model",
+        "cheap-model",
+        "cheap-model",
+        "strong-model",
+    ]
+
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute("SELECT * FROM request_logs").fetchall()
+
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["model"] == "strong-model"
+    assert row["status"] == "fallback"
+    assert row["route_reason"] == "primary_failed_fallback"
+    assert row["cost"] == pytest.approx(expected_cost)
+
+
+def test_v1_chat_fallback_fails_logs_failed_and_returns_502(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "fallback_failed.db"
+    monkeypatch.setenv("LLM_GATEWAY_DB_PATH", str(db_path))
+    monkeypatch.setenv("LLM_BASE_URL", "https://example.test/v1")
+    monkeypatch.setenv("LLM_API_KEY", "test-secret-key")
+    monkeypatch.setenv("LLM_MODEL", "cheap-model")
+    monkeypatch.setenv("FALLBACK_MODEL", "strong-model")
+
+    async def fake_sleep(_: float) -> None:
+        return None
+
+    monkeypatch.setattr(main.asyncio, "sleep", fake_sleep)
+
+    seen_models: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        seen_models.append(body["model"])
+        return httpx.Response(500, request=request)
+
+    monkeypatch.setattr(main, "get_http_transport", lambda: httpx.MockTransport(handler))
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/v1/chat",
+            json={"messages": [{"role": "user", "content": "Help"}]},
+        )
+
+    assert response.status_code == 502
+    assert seen_models == [
+        "cheap-model",
+        "cheap-model",
+        "cheap-model",
+        "cheap-model",
+        "strong-model",
+    ]
+
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute("SELECT * FROM request_logs").fetchall()
+
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["model"] == "strong-model"
+    assert row["status"] == "failed"
+    assert row["route_reason"] == "primary_failed_fallback"
