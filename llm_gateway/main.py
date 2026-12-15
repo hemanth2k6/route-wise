@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import random
 import time
@@ -24,6 +25,18 @@ load_dotenv()
 DEFAULT_MODEL = "cheap-model"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 MAX_RETRIES = 3
+
+RESPONSE_CACHE: dict[str, str] = {}
+
+
+def make_cache_key(
+    model: str,
+    messages: list[dict[str, str]],
+    temperature: float,
+) -> str:
+    """Compute a deterministic SHA-256 cache key for a chat request."""
+    raw = model + str(messages) + str(temperature)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 class ProviderResult(dict):
@@ -63,11 +76,12 @@ async def _post_chat_completion(
     api_key: str,
     model: str,
     messages: list[dict[str, str]],
+    temperature: float = 0,
 ) -> dict[str, Any]:
     response = await client.post(
         f"{base_url}/chat/completions",
         headers={"Authorization": f"Bearer {api_key}"},
-        json={"model": model, "messages": messages, "temperature": 0},
+        json={"model": model, "messages": messages, "temperature": temperature},
     )
     response.raise_for_status()
     return response.json()
@@ -79,12 +93,15 @@ async def _call_with_retries(
     api_key: str,
     model: str,
     messages: list[dict[str, str]],
+    temperature: float = 0,
 ) -> dict[str, Any]:
     attempt = 0
     for attempt_number in range(1, MAX_RETRIES + 2):
         attempt = attempt_number
         try:
-            return await _post_chat_completion(client, base_url, api_key, model, messages)
+            return await _post_chat_completion(
+                client, base_url, api_key, model, messages, temperature
+            )
         except httpx.TimeoutException:
             if attempt > MAX_RETRIES:
                 raise
@@ -101,6 +118,7 @@ async def _call_with_retries(
 async def call_provider(
     model: str,
     messages: list[dict[str, str]],
+    temperature: float = 0,
     *,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> ProviderResult:
@@ -118,7 +136,9 @@ async def call_provider(
     start = time.perf_counter()
     async with httpx.AsyncClient(**client_kwargs) as client:
         try:
-            data = await _call_with_retries(client, base_url, api_key, model, messages)
+            data = await _call_with_retries(
+                client, base_url, api_key, model, messages, temperature
+            )
             return ProviderResult(
                 data,
                 model_used=model,
@@ -134,7 +154,7 @@ async def call_provider(
 
         try:
             data = await _post_chat_completion(
-                client, base_url, api_key, fallback_model, messages
+                client, base_url, api_key, fallback_model, messages, temperature
             )
             return ProviderResult(
                 data,
@@ -178,9 +198,34 @@ async def chat(request: ChatRequest) -> ChatResponse:
     """Forward chat messages to the configured provider and log usage."""
     model = os.getenv("LLM_MODEL", DEFAULT_MODEL)
     messages = [message.model_dump() for message in request.messages]
+    cacheable = request.temperature == 0
+    cache_key = (
+        make_cache_key(model, messages, request.temperature) if cacheable else None
+    )
 
     start = time.perf_counter()
-    provider_response = await call_provider(model, messages)
+    if cache_key is not None and cache_key in RESPONSE_CACHE:
+        answer = RESPONSE_CACHE[cache_key]
+        latency_ms = int((time.perf_counter() - start) * 1000)
+        log_request(
+            timestamp=datetime.now(timezone.utc).isoformat(),
+            model="cache",
+            prompt_tokens=0,
+            completion_tokens=0,
+            latency_ms=latency_ms,
+            cost=0.0,
+            status="cache_hit",
+            route_reason="cache",
+            db_path=get_db_path(),
+        )
+        return ChatResponse(answer=answer, model_used="cache", cost=0.0)
+
+    if request.temperature == 0:
+        provider_response = await call_provider(model, messages)
+    else:
+        provider_response = await call_provider(
+            model, messages, temperature=request.temperature
+        )
     latency_ms = int((time.perf_counter() - start) * 1000)
 
     actual_model = getattr(provider_response, "model_used", model)
@@ -193,6 +238,9 @@ async def chat(request: ChatRequest) -> ChatResponse:
     completion_tokens = int(usage["completion_tokens"])
 
     cost = calculate_cost(actual_model, prompt_tokens, completion_tokens)
+
+    if cache_key is not None:
+        RESPONSE_CACHE[cache_key] = answer
 
     log_request(
         timestamp=datetime.now(timezone.utc).isoformat(),

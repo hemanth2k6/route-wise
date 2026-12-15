@@ -16,6 +16,7 @@ class ChatRequest(BaseModel):
     """Request payload for /v1/chat."""
 
     messages: list[ChatMessage] = Field(..., min_length=1)
+    temperature: float = Field(default=0, ge=0.0, le=2.0)
 
 
 class ChatResponse(BaseModel):

@@ -9,6 +9,11 @@ import llm_gateway.main as main
 from llm_gateway.db import get_connection
 
 
+@pytest.fixture(autouse=True)
+def clear_cache() -> None:
+    main.RESPONSE_CACHE.clear()
+
+
 def test_v1_chat_logs_request_and_returns_cost(monkeypatch, tmp_path) -> None:
     db_path = tmp_path / "test_gateway.db"
     monkeypatch.setenv("LLM_GATEWAY_DB_PATH", str(db_path))
@@ -302,3 +307,87 @@ def test_v1_chat_fallback_fails_logs_failed_and_returns_502(monkeypatch, tmp_pat
     assert row["model"] == "strong-model"
     assert row["status"] == "failed"
     assert row["route_reason"] == "primary_failed_fallback"
+
+
+def test_v1_chat_cache_hit_on_identical_request(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "cache_hit.db"
+    monkeypatch.setenv("LLM_GATEWAY_DB_PATH", str(db_path))
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+
+    calls = 0
+
+    async def fake_call_provider(
+        model: str, messages: list[dict[str, str]], temperature: float = 0
+    ) -> dict:
+        nonlocal calls
+        calls += 1
+        return {
+            "choices": [{"message": {"content": "Cached answer"}}],
+            "usage": {"prompt_tokens": 1_000, "completion_tokens": 500},
+        }
+
+    monkeypatch.setattr(main, "call_provider", fake_call_provider)
+
+    payload = {"messages": [{"role": "user", "content": "What is 2+2?"}], "temperature": 0}
+    with TestClient(main.app) as client:
+        first = client.post("/v1/chat", json=payload)
+        second = client.post("/v1/chat", json=payload)
+
+    assert first.status_code == 200
+    assert first.json()["model_used"] == "cheap-model"
+    assert first.json()["cost"] == pytest.approx(0.0002)
+
+    assert second.status_code == 200
+    assert second.json() == {
+        "answer": "Cached answer",
+        "model_used": "cache",
+        "cost": 0.0,
+    }
+    assert calls == 1
+
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute("SELECT * FROM request_logs ORDER BY id").fetchall()
+
+    assert len(rows) == 2
+    assert rows[0]["status"] == "success"
+    assert rows[1]["status"] == "cache_hit"
+    assert rows[1]["model"] == "cache"
+    assert rows[1]["cost"] == 0.0
+
+
+def test_v1_chat_temperature_1_is_never_cached(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "no_cache_temp1.db"
+    monkeypatch.setenv("LLM_GATEWAY_DB_PATH", str(db_path))
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+
+    calls = 0
+
+    async def fake_call_provider(
+        model: str, messages: list[dict[str, str]], temperature: float = 0
+    ) -> dict:
+        nonlocal calls
+        calls += 1
+        assert temperature == 1.0
+        return {
+            "choices": [{"message": {"content": f"Response #{calls}"}}],
+            "usage": {"prompt_tokens": 1_000, "completion_tokens": 500},
+        }
+
+    monkeypatch.setattr(main, "call_provider", fake_call_provider)
+
+    payload = {"messages": [{"role": "user", "content": "Be creative"}], "temperature": 1}
+    with TestClient(main.app) as client:
+        first = client.post("/v1/chat", json=payload)
+        second = client.post("/v1/chat", json=payload)
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["answer"] == "Response #1"
+    assert second.json()["answer"] == "Response #2"
+    assert calls == 2
+    assert main.RESPONSE_CACHE == {}
+
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute("SELECT status FROM request_logs ORDER BY id").fetchall()
+
+    assert [row["status"] for row in rows] == ["success", "success"]
