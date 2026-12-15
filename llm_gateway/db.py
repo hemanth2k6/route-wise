@@ -35,3 +35,44 @@ def init_db(db_path: str | Path = DEFAULT_DB_PATH) -> None:
     with closing(get_connection(db_path)) as conn:
         with conn:
             conn.execute(CREATE_REQUEST_LOGS_TABLE_SQL)
+
+
+def log_request(
+    *,
+    timestamp: str,
+    model: str,
+    prompt_tokens: int,
+    completion_tokens: int,
+    latency_ms: int,
+    cost: float,
+    status: str,
+    route_reason: str = "default",
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> None:
+    """Insert one request log row into request_logs."""
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO request_logs (
+                    timestamp,
+                    model,
+                    prompt_tokens,
+                    completion_tokens,
+                    latency_ms,
+                    cost,
+                    status,
+                    route_reason
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    timestamp,
+                    model,
+                    prompt_tokens,
+                    completion_tokens,
+                    latency_ms,
+                    cost,
+                    status,
+                    route_reason,
+                ),
+            )

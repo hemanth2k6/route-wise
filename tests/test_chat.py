@@ -1,0 +1,90 @@
+from contextlib import closing
+import json
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+import llm_gateway.main as main
+from llm_gateway.db import get_connection
+
+
+def test_v1_chat_logs_request_and_returns_cost(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "test_gateway.db"
+    monkeypatch.setenv("LLM_GATEWAY_DB_PATH", str(db_path))
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+
+    async def fake_call_provider(model: str, messages: list[dict[str, str]]) -> dict:
+        assert model == "cheap-model"
+        assert messages == [{"role": "user", "content": "Hello"}]
+        return {
+            "choices": [{"message": {"content": "Hello back!"}}],
+            "usage": {"prompt_tokens": 1_000, "completion_tokens": 500},
+        }
+
+    monkeypatch.setattr(main, "call_provider", fake_call_provider)
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/v1/chat",
+            json={"messages": [{"role": "user", "content": "Hello"}]},
+        )
+
+    assert response.status_code == 200
+    expected_cost = 0.0002  # (1000 * 0.10 + 500 * 0.20) / 1_000_000
+    assert response.json() == {
+        "answer": "Hello back!",
+        "model_used": "cheap-model",
+        "cost": pytest.approx(expected_cost),
+    }
+
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute("SELECT * FROM request_logs").fetchall()
+
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["model"] == "cheap-model"
+    assert row["prompt_tokens"] == 1_000
+    assert row["completion_tokens"] == 500
+    assert row["cost"] == pytest.approx(expected_cost)
+    assert row["status"] == "success"
+
+
+@pytest.mark.anyio
+async def test_call_provider_uses_openai_compatible_format(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_BASE_URL", "https://example.test/v1/")
+    monkeypatch.setenv("LLM_API_KEY", "test-secret-key")
+
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["url"] = str(request.url)
+        captured["authorization"] = request.headers.get("authorization")
+        captured["body"] = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "ok"}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    result = await main.call_provider(
+        "cheap-model",
+        [{"role": "user", "content": "Hi"}],
+        transport=transport,
+    )
+
+    assert captured == {
+        "method": "POST",
+        "url": "https://example.test/v1/chat/completions",
+        "authorization": "Bearer test-secret-key",
+        "body": {
+            "model": "cheap-model",
+            "messages": [{"role": "user", "content": "Hi"}],
+            "temperature": 0,
+        },
+    }
+    assert result["choices"][0]["message"]["content"] == "ok"
