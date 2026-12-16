@@ -1,0 +1,12 @@
+.git/
+.github/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+*.db
+llm_gateway.egg-info/
+eval_*.json
+results.png

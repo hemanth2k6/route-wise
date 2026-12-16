@@ -11,6 +11,8 @@ PROVIDER_PRICE_TABLE: dict[str, dict[str, float]] = {
     "gemini-2.5-flash-lite": {"input": 0.10, "output": 0.40},  # per 1M tokens
     "gemini-2.5-flash": {"input": 0.30, "output": 2.50},  # per 1M tokens
     "gemini-2.5-pro": {"input": 1.25, "output": 2.50},  # per 1M tokens
+    "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},  # per 1M tokens
+    "gemini-3-flash-preview": {"input": 0.50, "output": 3.00},  # per 1M tokens
 }
 
 

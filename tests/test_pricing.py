@@ -32,6 +32,16 @@ class TestPricing(unittest.TestCase):
         )
         self.assertAlmostEqual(flash_cost, 0.00155)
 
+        lite35_cost = calculate_cost(
+            "gemini-3.5-flash-lite", prompt_tokens=1_000, completion_tokens=500
+        )
+        self.assertAlmostEqual(lite35_cost, 0.00155)
+
+        flash3_cost = calculate_cost(
+            "gemini-3-flash-preview", prompt_tokens=1_000, completion_tokens=500
+        )
+        self.assertAlmostEqual(flash3_cost, 0.002)
+
     def test_calculate_cost_zero_tokens(self) -> None:
         self.assertEqual(calculate_cost("cheap-model", 0, 0), 0.0)
 

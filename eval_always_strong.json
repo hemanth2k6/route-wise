@@ -1,0 +1,172 @@
+{
+  "policy": "always_strong",
+  "total_tasks": 20,
+  "passed": 8,
+  "pass_rate": 0.4,
+  "avg_tool_score": 0.4,
+  "avg_step_score": 1.0,
+  "total_cost": 0.0023605,
+  "cost_per_task": 0.00011802500000000001,
+  "results": [
+    {
+      "id": "t1",
+      "difficulty": "easy",
+      "answer_score": 1,
+      "tool_score": 1,
+      "step_score": 1,
+      "passed": true
+    },
+    {
+      "id": "t2",
+      "difficulty": "easy",
+      "answer_score": 1,
+      "tool_score": 1,
+      "step_score": 1,
+      "passed": true
+    },
+    {
+      "id": "t3",
+      "difficulty": "easy",
+      "answer_score": 1,
+      "tool_score": 1,
+      "step_score": 1,
+      "passed": true
+    },
+    {
+      "id": "t4",
+      "difficulty": "easy",
+      "answer_score": 1,
+      "tool_score": 1,
+      "step_score": 1,
+      "passed": true
+    },
+    {
+      "id": "t5",
+      "difficulty": "easy",
+      "answer_score": 0,
+      "tool_score": 0,
+      "step_score": 1,
+      "passed": false
+    },
+    {
+      "id": "t6",
+      "difficulty": "easy",
+      "answer_score": 0,
+      "tool_score": 0,
+      "step_score": 1,
+      "passed": false
+    },
+    {
+      "id": "t7",
+      "difficulty": "easy",
+      "answer_score": 0,
+      "tool_score": 0,
+      "step_score": 1,
+      "passed": false
+    },
+    {
+      "id": "t8",
+      "difficulty": "easy",
+      "answer_score": 1,
+      "tool_score": 1,
+      "step_score": 1,
+      "passed": true
+    },
+    {
+      "id": "t9",
+      "difficulty": "medium",
+      "answer_score": 1,
+      "tool_score": 1,
+      "step_score": 1,
+      "passed": true
+    },
+    {
+      "id": "t10",
+      "difficulty": "medium",
+      "answer_score": 0,
+      "tool_score": 0,
+      "step_score": 1,
+      "passed": false
+    },
+    {
+      "id": "t11",
+      "difficulty": "medium",
+      "answer_score": 0,
+      "tool_score": 0,
+      "step_score": 1,
+      "passed": false
+    },
+    {
+      "id": "t12",
+      "difficulty": "medium",
+      "answer_score": 0,
+      "tool_score": 0,
+      "step_score": 1,
+      "passed": false
+    },
+    {
+      "id": "t13",
+      "difficulty": "medium",
+      "answer_score": 0,
+      "tool_score": 0,
+      "step_score": 1,
+      "passed": false
+    },
+    {
+      "id": "t14",
+      "difficulty": "medium",
+      "answer_score": 1,
+      "tool_score": 1,
+      "step_score": 1,
+      "passed": true
+    },
+    {
+      "id": "t15",
+      "difficulty": "medium",
+      "answer_score": 1,
+      "tool_score": 1,
+      "step_score": 1,
+      "passed": true
+    },
+    {
+      "id": "t16",
+      "difficulty": "medium",
+      "answer_score": 0,
+      "tool_score": 0,
+      "step_score": 1,
+      "passed": false
+    },
+    {
+      "id": "t17",
+      "difficulty": "hard",
+      "answer_score": 0,
+      "tool_score": 0,
+      "step_score": 1,
+      "passed": false
+    },
+    {
+      "id": "t18",
+      "difficulty": "hard",
+      "answer_score": 0,
+      "tool_score": 0,
+      "step_score": 1,
+      "passed": false
+    },
+    {
+      "id": "t19",
+      "difficulty": "hard",
+      "answer_score": 0,
+      "tool_score": 0,
+      "step_score": 1,
+      "passed": false
+    },
+    {
+      "id": "t20",
+      "difficulty": "hard",
+      "answer_score": 0,
+      "tool_score": 0,
+      "step_score": 1,
+      "passed": false
+    }
+  ]
+}

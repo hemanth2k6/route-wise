@@ -25,6 +25,7 @@ load_dotenv()
 
 DEFAULT_MODEL = "cheap-model"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_TIMEOUT = 30.0
 MAX_RETRIES = 3
 
 RESPONSE_CACHE: dict[str, str] = {}
@@ -120,9 +121,9 @@ def _resolve_provider_model(model: str, base_url: str) -> str:
     if "generativelanguage.googleapis.com" not in base_url:
         return model
     if model == CHEAP_MODEL:
-        return os.getenv("LLM_MODEL", "gemini-2.5-flash-lite").strip() or model
+        return os.getenv("LLM_MODEL", "gemini-3.5-flash-lite").strip() or model
     if model == STRONG_MODEL:
-        return os.getenv("FALLBACK_MODEL", "gemini-2.5-flash").strip() or model
+        return os.getenv("FALLBACK_MODEL", "gemini-3-flash-preview").strip() or model
     return model
 
 
@@ -140,7 +141,7 @@ async def call_provider(
     provider_model = _resolve_provider_model(model, base_url)
 
     resolved_transport = transport if transport is not None else get_http_transport()
-    client_kwargs: dict[str, Any] = {}
+    client_kwargs: dict[str, Any] = {"timeout": DEFAULT_TIMEOUT}
     if resolved_transport is not None:
         client_kwargs["transport"] = resolved_transport
 
