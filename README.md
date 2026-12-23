@@ -4,8 +4,17 @@ A minimal FastAPI + httpx + SQLite LLM gateway with rule-based model routing, ex
 
 ## Results
 
-> **Pending live evaluation:** Real benchmark numbers have not been generated yet because `.env` still contains placeholder credentials (`LLM_API_KEY=your-api-key`). Once configured, run `python eval.py` and `python plot_results.py` to replace this placeholder with measured results:  
-> _Router was **[PENDING: X]%** cheaper than `always_strong` with **[PENDING: Y]** percentage points lower pass rate across the 20 tasks in `tasks.json`._
+Measured across all 20 tasks in `tasks.json` using the Gemini free-tier models (`gemini-3.5-flash-lite` as cheap, `gemini-3-flash-preview` as strong/fallback, `temperature=0`, caching bypassed, `4.0s` delay between tasks):
+
+- **Summary:** `router` was **31.6% cheaper than `always_cheap`** (`$0.003391` vs. `$0.004957`) with **20 percentage points lower pass rate** (`80.00%` vs. `100.00%`), while outperforming `always_strong` (`45.00%` pass rate, `$0.002503` total cost) because `gemini-3-flash-preview` hit its free-tier daily quota after 9 tasks in `always_strong` and again on the 4 hard tasks routed to it under `router` (`16/16` passed on `simple_short` tasks).
+
+| Policy | Passed | Pass Rate | Avg Tool Score | Avg Step Score | Total Cost (USD) |
+| --- | --- | --- | --- | --- | --- |
+| `always_cheap` | 20/20 | 100.00% | 0.95 | 0.95 | `$0.004957` |
+| `always_strong` | 9/20 | 45.00% | 0.45 | 1.00 | `$0.002503` |
+| `router` | 16/20 | 80.00% | 0.80 | 0.95 | `$0.003391` |
+
+![Policy Cost vs Pass Rate](results.png)
 
 ## Architecture
 
@@ -65,16 +74,23 @@ cp .env.example .env
 ### 2. Start the Gateway Server
 
 ```bash
-uvicorn llm_gateway.main:app --reload
+uvicorn llm_gateway.main:app --reload --port 3000
+```
+
+Or via Docker:
+
+```bash
+docker build -t llm-gateway .
+docker run --rm -p 3000:3000 --env-file .env llm-gateway
 ```
 
 ### 3. Run the Evaluation Suite (Sequential Policies)
 
 ```bash
-python eval.py
+python eval.py --delay 4.0
 ```
 
-This runs `always_cheap`, `always_strong`, and `router` sequentially (to avoid rate limits) with `temperature=0` and `X-Bypass-Cache: true`, prints per-policy metrics, and writes `eval_always_cheap.json`, `eval_always_strong.json`, and `eval_router.json`.
+This runs `always_cheap`, `always_strong`, and `router` sequentially (with a pause between tasks for free-tier rate limits), forces `temperature=0` and `X-Bypass-Cache: true`, prints per-policy metrics, and writes `eval_always_cheap.json`, `eval_always_strong.json`, and `eval_router.json`.
 
 ### 4. Plot Results
 

@@ -1,12 +1,12 @@
 {
   "policy": "router",
   "total_tasks": 20,
-  "passed": 13,
-  "pass_rate": 0.65,
-  "avg_tool_score": 1.0,
+  "passed": 20,
+  "pass_rate": 1.0,
+  "avg_tool_score": 0.95,
   "avg_step_score": 1.0,
-  "total_cost": 0.0049123,
-  "cost_per_task": 0.00024561499999999997,
+  "total_cost": 0.0036436,
+  "cost_per_task": 0.00018218,
   "results": [
     {
       "id": "t1",
@@ -27,34 +27,34 @@
     {
       "id": "t3",
       "difficulty": "easy",
-      "answer_score": 0,
+      "answer_score": 1,
       "tool_score": 1,
       "step_score": 1,
-      "passed": false
+      "passed": true
     },
     {
       "id": "t4",
       "difficulty": "easy",
-      "answer_score": 0,
+      "answer_score": 1,
       "tool_score": 1,
       "step_score": 1,
-      "passed": false
+      "passed": true
     },
     {
       "id": "t5",
       "difficulty": "easy",
-      "answer_score": 0,
+      "answer_score": 1,
       "tool_score": 1,
       "step_score": 1,
-      "passed": false
+      "passed": true
     },
     {
       "id": "t6",
       "difficulty": "easy",
-      "answer_score": 0,
+      "answer_score": 1,
       "tool_score": 1,
       "step_score": 1,
-      "passed": false
+      "passed": true
     },
     {
       "id": "t7",
@@ -67,18 +67,18 @@
     {
       "id": "t8",
       "difficulty": "easy",
-      "answer_score": 0,
+      "answer_score": 1,
       "tool_score": 1,
       "step_score": 1,
-      "passed": false
+      "passed": true
     },
     {
       "id": "t9",
       "difficulty": "medium",
-      "answer_score": 0,
+      "answer_score": 1,
       "tool_score": 1,
       "step_score": 1,
-      "passed": false
+      "passed": true
     },
     {
       "id": "t10",
@@ -91,10 +91,10 @@
     {
       "id": "t11",
       "difficulty": "medium",
-      "answer_score": 0,
+      "answer_score": 1,
       "tool_score": 1,
       "step_score": 1,
-      "passed": false
+      "passed": true
     },
     {
       "id": "t12",
@@ -164,7 +164,7 @@
       "id": "t20",
       "difficulty": "hard",
       "answer_score": 1,
-      "tool_score": 1,
+      "tool_score": 0,
       "step_score": 1,
       "passed": true
     }
