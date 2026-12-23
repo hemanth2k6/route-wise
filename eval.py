@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import re
+import time
 from contextlib import closing
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -123,6 +124,8 @@ def evaluate(
     tasks: list[dict[str, Any]],
     policy: str = "router",
     runner: Callable[[dict[str, Any], str], dict[str, Any]] | None = None,
+    *,
+    delay_seconds: float = 0.0,
 ) -> dict[str, Any]:
     """Run scoring across all tasks for a given routing policy."""
     if policy not in VALID_POLICIES:
@@ -134,7 +137,11 @@ def evaluate(
     start_log_id = _get_max_log_id(db_path)
 
     active_runner = runner or run_agent_task
-    results = [score_task(task, active_runner(task, policy)) for task in tasks]
+    results: list[dict[str, Any]] = []
+    for idx, task in enumerate(tasks):
+        if idx > 0 and delay_seconds > 0:
+            time.sleep(delay_seconds)
+        results.append(score_task(task, active_runner(task, policy)))
 
     total = len(results)
     pass_rate = sum(item["answer_score"] for item in results) / total
@@ -170,11 +177,17 @@ def evaluate_all_policies(
     policies: tuple[str, ...] = VALID_POLICIES,
     runner: Callable[[dict[str, Any], str], dict[str, Any]] | None = None,
     output_dir: str | Path | None = None,
+    *,
+    delay_seconds: float = 0.0,
 ) -> list[dict[str, Any]]:
     """Run evaluation sequentially for each policy and print per-policy summaries."""
     summaries: list[dict[str, Any]] = []
     for index, policy in enumerate(policies):
-        summary = evaluate(tasks, policy=policy, runner=runner)
+        if index > 0 and delay_seconds > 0:
+            time.sleep(delay_seconds)
+        summary = evaluate(
+            tasks, policy=policy, runner=runner, delay_seconds=delay_seconds
+        )
         if output_dir is not None:
             save_summary(summary, output_dir=output_dir)
         if index > 0:
@@ -212,13 +225,21 @@ def main() -> None:
         default=".",
         help="Directory to write eval_<policy>.json result files.",
     )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=3.0,
+        help="Seconds to pause between tasks to respect free-tier rate limits (default: 3.0).",
+    )
     args = parser.parse_args()
 
     tasks = load_tasks(args.tasks)
     if args.policy == "all":
-        evaluate_all_policies(tasks, output_dir=args.output_dir)
+        evaluate_all_policies(
+            tasks, output_dir=args.output_dir, delay_seconds=args.delay
+        )
     else:
-        summary = evaluate(tasks, policy=args.policy)
+        summary = evaluate(tasks, policy=args.policy, delay_seconds=args.delay)
         save_summary(summary, output_dir=args.output_dir)
         print_summary(summary)
 

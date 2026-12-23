@@ -129,7 +129,7 @@
   },
   {
     "id": "t17",
-    "question": "Look up speed_of_light_km_s and earth_radius_km, then compute speed_of_light_km_s // earth_radius_km.",
+    "question": "Analyze the lookup values for speed_of_light_km_s and earth_radius_km, then compute speed_of_light_km_s // earth_radius_km.",
     "expected_answer": "47",
     "expected_tools": ["lookup", "calculator"],
     "max_steps": 4,
@@ -137,7 +137,7 @@
   },
   {
     "id": "t18",
-    "question": "Look up earth_radius_km, water_boiling_c, and http_ok_status. Compute (earth_radius_km + http_ok_status) * water_boiling_c.",
+    "question": "Solve step by step: look up earth_radius_km, water_boiling_c, and http_ok_status, then compute (earth_radius_km + http_ok_status) * water_boiling_c.",
     "expected_answer": "657100",
     "expected_tools": ["lookup", "calculator"],
     "max_steps": 5,
@@ -145,7 +145,7 @@
   },
   {
     "id": "t19",
-    "question": "Look up speed_of_light_km_s and water_boiling_c. Compute (speed_of_light_km_s % 1000) + water_boiling_c * 3.",
+    "question": "Derive the answer step by step: look up speed_of_light_km_s and water_boiling_c, then compute (speed_of_light_km_s % 1000) + water_boiling_c * 3.",
     "expected_answer": "1092",
     "expected_tools": ["lookup", "calculator"],
     "max_steps": 4,
@@ -153,7 +153,7 @@
   },
   {
     "id": "t20",
-    "question": "Look up python_creator to get the release year 1991, then compute (2026 - 1991) * 12 + 6.",
+    "question": "Explain why the year matters and solve step by step: look up python_creator to get the release year 1991, then compute (2026 - 1991) * 12 + 6.",
     "expected_answer": "426",
     "expected_tools": ["lookup", "calculator"],
     "max_steps": 4,

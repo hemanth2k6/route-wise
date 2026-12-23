@@ -31,7 +31,7 @@ SYSTEM_PROMPT = (
     "Respond ONLY with valid JSON in one of these exact formats:\n"
     '{"tool": "calculator", "args": "<expression>"}\n'
     '{"tool": "lookup", "args": "<key>"}\n'
-    '{"final_answer": "<your answer>"}'
+    '{"final_answer": "<exact concise value or name, no extra words or units>"}'
 )
 
 _BIN_OPS = {
