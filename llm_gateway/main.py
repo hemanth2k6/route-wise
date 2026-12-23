@@ -139,6 +139,10 @@ async def call_provider(
     api_key = os.getenv("LLM_API_KEY", "")
     fallback_model = os.getenv("FALLBACK_MODEL", "").strip()
     provider_model = _resolve_provider_model(model, base_url)
+    if provider_model == fallback_model:
+        alternate = os.getenv("LLM_MODEL", "").strip()
+        if alternate:
+            fallback_model = alternate
 
     resolved_transport = transport if transport is not None else get_http_transport()
     client_kwargs: dict[str, Any] = {"timeout": DEFAULT_TIMEOUT}
